@@ -15,10 +15,11 @@
 /// This stack "eats its own dog food": once the first artifact exists, the
 /// CodeConnections ARN is resolved by the published connection_lookup handler
 /// (Fn::GetAtt ConnectionLookup.ConnectionArn) rather than supplied manually.
-/// The connection_lookup Lambda is pinned to a known-good release by its
-/// immutable S3 object version (`artifactObjectVersion`), consumed in REFERENCE
-/// mode, so a future bad release can't break this stack's own connection
-/// wiring; bump it deliberately. If the artifact is ever unavailable,
+/// The connection lookup is cfn-pkl-extras' (`route53.connectionLookupResources`),
+/// pinned to the known-good release that cfn-pkl-extras pins
+/// (`customResources.artifactObjectVersion`), consumed in REFERENCE mode, so a
+/// future bad release can't break this stack's own connection wiring; it moves
+/// when this stack moves to a cfn-pkl-extras release that bumps it. If the artifact is ever unavailable,
 /// temporarily point the CodeBuild source auth back at the
 /// /cfn-extras-resource/connection-arn SSM parameter (kept as a fallback).
 ///
@@ -40,6 +41,8 @@ import "@cfn/aws/s3/bucket.pkl" as s3bucket
 import "@cfn/aws/s3/bucketpolicy.pkl" as s3bucketpolicy
 import "@cfn/aws/iam/role.pkl" as iamrole
 import "@cfn/aws/codebuild/project.pkl" as codebuildproject
+import "@cfn-pkl-extras/route53.pkl"
+import "@cfn-pkl-extras/gitsync.pkl"
 
 /// Globally-unique bucket name (baked into the template at generation time).
 bucketName: String = read?("prop:bucketName") ?? "cfn-extras-resource"
@@ -47,17 +50,9 @@ bucketName: String = read?("prop:bucketName") ?? "cfn-extras-resource"
 /// GitHub "org/repo" hosting this project - the CodeBuild source (baked in).
 githubRepo: String = read?("prop:githubRepo") ?? "jamesward/cfn-extras-resource"
 
-/// The published artifact backing the connection_lookup Lambda. Consumed the
-/// same way end users consume it: Lambda self-managed S3 code storage in
-/// REFERENCE mode, pinned to an immutable S3 object version. Find the version
-/// for a release tag in versions/<tag>.json; bump deliberately to adopt a newer
-/// handler.
-artifactKey: String = "cfn-extras-resource.zip"
-artifactObjectVersion: String = read?("prop:artifactObjectVersion") ?? "gpucdYhAHtURnEC1jLVSotYBtr5h6A56"
-
 /// The permissions boundary of every role this stack makes. It's in the `bootstrap` stack of jamesward/projects, and the
 /// role this stack is deployed as makes and changes roles only with it.
-local boundary = cloudformation.Sub("arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/cfn-extras-resource-boundary")
+local boundary = gitsync.policyArn("cfn-extras-resource-boundary")
 
 fixed cloudFormation: cloudformationTemplate = new {
   Description = "cfn-extras-resource release infra: public artifact bucket + tag-triggered CodeBuild."
@@ -99,74 +94,9 @@ fixed cloudFormation: cloudformationTemplate = new {
     }
 
     // --- Self-resolved CodeConnections ARN (dogfoods the published artifact) ---
-
-    ["ConnectionLookupRole"] = new iamrole.Role {
-      PermissionsBoundary = boundary
-      AssumeRolePolicyDocument {
-        Version = "2012-10-17"
-        Statement {
-          new {
-            Effect = "Allow"
-            Principal { Service = "lambda.amazonaws.com" }
-            Action = "sts:AssumeRole"
-          }
-        }
-      }
-      ManagedPolicyArns {
-        "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-      }
-      Policies {
-        new {
-          PolicyName = "resolve-connection"
-          PolicyDocument {
-            Version = "2012-10-17"
-            Statement {
-              new {
-                // GetSyncConfiguration has no resource-level permissions, so
-                // this must be "*". Both service namespaces are granted since
-                // the connection/link may carry either ARN prefix.
-                Effect = "Allow"
-                Action {
-                  "codeconnections:GetSyncConfiguration"
-                  "codeconnections:GetRepositoryLink"
-                  "codestar-connections:GetSyncConfiguration"
-                  "codestar-connections:GetRepositoryLink"
-                }
-                Resource = "*"
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Expressed as a raw resource: the cfn package's typed Lambda Code doesn't
-    // yet include S3ObjectStorageMode (the self-managed-storage property).
-    ["ConnectionLookupFunction"] = new cloudformation.Resource {
-      Type = "AWS::Lambda::Function"
-      Properties = new Mapping {
-        ["Runtime"] = "python3.13"
-        ["Handler"] = "cfn_extras.connection_lookup.handler"
-        ["Timeout"] = 60
-        ["Role"] = cloudformation.GetAtt("ConnectionLookupRole", "Arn")
-        // Self-managed S3 code storage (REFERENCE) - the same way end users
-        // consume this artifact. Pinned to an immutable S3 object version.
-        ["Code"] = new Mapping {
-          ["S3Bucket"] = bucketName
-          ["S3Key"] = artifactKey
-          ["S3ObjectVersion"] = artifactObjectVersion
-          ["S3ObjectStorageMode"] = "REFERENCE"
-        }
-      }
-    }
-
-    ["ConnectionLookup"] = new cloudformation.Resource {
-      Type = "AWS::CloudFormation::CustomResource"
-      Properties = new Mapping {
-        ["ServiceToken"] = cloudformation.GetAtt("ConnectionLookupFunction", "Arn")
-        // Resolve the connection backing THIS stack's Git sync.
-        ["StackName"] = cloudformation.Ref("AWS::StackName")
-      }
+    // cfn-pkl-extras' connection lookup, consumed as end users consume it: pinned to the artifact version that cfn-pkl-extras pins.
+    ...(route53.connectionLookupResources()) {
+      ["ConnectionLookupRole"] { PermissionsBoundary = boundary }
     }
 
     ["BuildRole"] = new iamrole.Role {

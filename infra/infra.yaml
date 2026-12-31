@@ -32,9 +32,8 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
-        Version: 2012-10-17
         Statement:
-        - Effect: Allow
+          Effect: Allow
           Principal:
             Service: lambda.amazonaws.com
           Action: sts:AssumeRole
@@ -52,8 +51,9 @@ Resources:
             - codeconnections:GetRepositoryLink
             - codestar-connections:GetSyncConfiguration
             - codestar-connections:GetRepositoryLink
-            Resource: '*'
-        PolicyName: resolve-connection
+            Resource:
+            - '*'
+        PolicyName: ConnectionLookup
   ConnectionLookupFunction:
     Type: AWS::Lambda::Function
     Properties:
@@ -72,6 +72,7 @@ Resources:
   ConnectionLookup:
     Type: AWS::CloudFormation::CustomResource
     Properties:
+      ServiceTimeout: 120
       ServiceToken:
         Fn::GetAtt:
         - ConnectionLookupFunction
