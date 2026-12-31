@@ -55,6 +55,10 @@ githubRepo: String = read?("prop:githubRepo") ?? "jamesward/cfn-extras-resource"
 artifactKey: String = "cfn-extras-resource.zip"
 artifactObjectVersion: String = read?("prop:artifactObjectVersion") ?? "gpucdYhAHtURnEC1jLVSotYBtr5h6A56"
 
+/// The permissions boundary of every role this stack makes. It's in the `bootstrap` stack of jamesward/projects, and the
+/// role this stack is deployed as makes and changes roles only with it.
+local boundary = cloudformation.Sub("arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/cfn-extras-resource-boundary")
+
 fixed cloudFormation: cloudformationTemplate = new {
   Description = "cfn-extras-resource release infra: public artifact bucket + tag-triggered CodeBuild."
 
@@ -97,6 +101,7 @@ fixed cloudFormation: cloudformationTemplate = new {
     // --- Self-resolved CodeConnections ARN (dogfoods the published artifact) ---
 
     ["ConnectionLookupRole"] = new iamrole.Role {
+      PermissionsBoundary = boundary
       AssumeRolePolicyDocument {
         Version = "2012-10-17"
         Statement {
@@ -165,6 +170,7 @@ fixed cloudFormation: cloudformationTemplate = new {
     }
 
     ["BuildRole"] = new iamrole.Role {
+      PermissionsBoundary = boundary
       AssumeRolePolicyDocument {
         Version = "2012-10-17"
         Statement {

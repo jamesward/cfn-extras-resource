@@ -40,6 +40,8 @@ Resources:
           Action: sts:AssumeRole
       ManagedPolicyArns:
       - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      PermissionsBoundary:
+        Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/cfn-extras-resource-boundary
       Policies:
       - PolicyDocument:
           Version: 2012-10-17
@@ -86,6 +88,8 @@ Resources:
           Principal:
             Service: codebuild.amazonaws.com
           Action: sts:AssumeRole
+      PermissionsBoundary:
+        Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/cfn-extras-resource-boundary
       Policies:
       - PolicyDocument:
           Version: 2012-10-17
